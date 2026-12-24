@@ -6,33 +6,43 @@
 # See the solution video in the 100 Days of Python Course for explainations.
 
 
+from collections import defaultdict
 from datetime import datetime
-import pandas
+from email.message import EmailMessage
+import os
 import random
 import smtplib
-import os
+import pandas
 
-# import os and use it to get the Github repository secrets
 MY_EMAIL = os.environ.get("MY_EMAIL")
 MY_PASSWORD = os.environ.get("MY_PASSWORD")
+SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+
+if not MY_EMAIL or not MY_PASSWORD:
+    raise RuntimeError("Définis MY_EMAIL et MY_PASSWORD dans l'environnement.")
 
 today = datetime.now()
-today_tuple = (today.month, today.day)
+today_key = (today.month, today.day)
 
 data = pandas.read_csv("birthdays.csv")
-birthdays_dict = {(data_row["month"], data_row["day"])                  : data_row for (index, data_row) in data.iterrows()}
-if today_tuple in birthdays_dict:
-    birthday_person = birthdays_dict[today_tuple]
-    file_path = f"letter_templates/letter_{random.randint(1, 3)}.txt"
-    with open(file_path) as letter_file:
-        contents = letter_file.read()
-        contents = contents.replace("[NAME]", birthday_person["name"])
+birthdays_by_date = defaultdict(list)
+for _, row in data.iterrows():
+    birthdays_by_date[(int(row["month"]), int(row["day"]))].append(row)
 
-    with smtplib.SMTP("YOUR EMAIL PROVIDER SMTP SERVER ADDRESS") as connection:
+if today_key in birthdays_by_date:
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30) as connection:
         connection.starttls()
         connection.login(MY_EMAIL, MY_PASSWORD)
-        connection.sendmail(
-            from_addr=MY_EMAIL,
-            to_addrs=birthday_person["email"],
-            msg=f"Subject:Happy Birthday!\n\n{contents}"
-        )
+
+        for person in birthdays_by_date[today_key]:
+            template_path = f"letter_templates/letter_{random.randint(1, 3)}.txt"
+            with open(template_path, encoding="utf-8") as letter_file:
+                contents = letter_file.read().replace("[NAME]", str(person["name"]))
+
+            msg = EmailMessage()
+            msg["From"] = MY_EMAIL
+            msg["To"] = str(person["email"])
+            msg["Subject"] = "Happy Birthday!"
+            msg.set_content(contents)
+            connection.send_message(msg)
